@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2D Code Runner Arcade</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0d0a1a;
+      color: #fff;
+      font-family: "Courier New", monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      gap: 12px;
+    }
+    canvas {
+      border: 3px solid #4c3575;
+      border-radius: 10px;
+      box-shadow: 0 0 28px rgba(124, 58, 237, 0.35);
+      background: #1b1035;
+      max-width: 95vw;
+    }
+    .hint { color: #a78bfa; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <h2>🕹️ 2D CODE RUNNER ARCADE</h2>
+  <canvas id="game" width="720" height="300"></canvas>
+  <p class="hint">Press <b>SPACE</b> / <b>UP</b> or <b>CLICK</b> to Jump (Double Jump supported)</p>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+
+    const GROUND_Y = 250;
+    const CEIL_H = 28;
+    let score = 0, coins = 0, lives = 3, speed = 5, frame = 0, gameOver = false;
+
+    const player = { x: 110, y: GROUND_Y - 36, w: 26, h: 36, vy: 0, jumps: 0, invuln: 0 };
+    const stars = Array.from({ length: 35 }, () => ({
+      x: Math.random() * canvas.width,
+      y: CEIL_H + 10 + Math.random() * (GROUND_Y - CEIL_H - 40),
+      r: Math.random() * 1.8 + 0.6
+    }));
+
+    let pipes = [], fireballs = [], coinItems = [];
+
+    function jump() {
+      if (gameOver) return reset();
+      if (player.jumps < 2) {
+        player.vy = -11.5;
+        player.jumps++;
+      }
+    }
+
+    function reset() {
+      score = 0; coins = 0; lives = 3; speed = 5; frame = 0; gameOver = false;
+      player.y = GROUND_Y - player.h; player.vy = 0; player.jumps = 0; player.invuln = 0;
+      pipes = []; fireballs = []; coinItems = [];
+    }
+
+    window.addEventListener("keydown", e => {
+      if (e.code === "Space" || e.code === "ArrowUp") { e.preventDefault(); jump(); }
+    });
+    canvas.addEventListener("pointerdown", jump);
+
+    function drawBricks(y, h) {
+      ctx.fillStyle = "#3b235a";
+      ctx.fillRect(0, y, canvas.width, h);
+      ctx.strokeStyle = "#1f1135";
+      ctx.lineWidth = 2;
+      for (let bx = -(frame * speed % 32); bx < canvas.width; bx += 32) {
+        ctx.strokeRect(bx, y, 32, h / 2);
+        ctx.strokeRect(bx + 16, y + h / 2, 32, h / 2);
+      }
+    }
+
+    function drawHeart(x, y) {
+      ctx.fillStyle = "#ef4444";
+      ctx.beginPath();
+      ctx.arc(x, y, 5, 0, Math.PI * 2);
+      ctx.arc(x + 8, y, 5, 0, Math.PI * 2);
+      ctx.lineTo(x + 4, y + 11);
+      ctx.lineTo(x - 5, y + 2);
+      ctx.fill();
+    }
+
+    function hit(a, b) {
+      return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    }
+
+    function damage() {
+      if (player.invuln > 0) return;
+      lives--;
+      player.invuln = 60;
+      if (lives <= 0) gameOver = true;
+    }
+
+    function update() {
+      if (gameOver) return;
+      frame++;
+      score++;
+      if (frame % 300 === 0) speed += 0.4;
+
+      // Player physics
+      player.vy += 0.65;
+      player.y += player.vy;
+      if (player.y >= GROUND_Y - player.h) {
+        player.y = GROUND_Y - player.h;
+        player.vy = 0;
+        player.jumps = 0;
+      }
+      if (player.invuln > 0) player.invuln--;
+
+      // Spawns
+      if (frame % 95 === 0) {
+        const h = 34 + Math.random() * 24;
+        pipes.push({ x: canvas.width + 20, y: GROUND_Y - h, w: 34, h });
+      }
+      if (frame % 150 === 0) {
+        fireballs.push({ x: canvas.width + 20, y: 110 + Math.random() * 75, w: 22, h: 14 });
+      }
+      if (frame % 75 === 0) {
+        coinItems.push({ x: canvas.width + 20, y: 100 + Math.random() * 100, w: 18, h: 18 });
+      }
+
+      // Move & collide
+      pipes.forEach(p => { p.x -= speed; if (hit(player, p)) damage(); });
+      fireballs.forEach(f => { f.x -= speed + 2.5; if (hit(player, f)) damage(); });
+      coinItems = coinItems.filter(c => {
+        c.x -= speed;
+        if (hit(player, c)) { coins++; score += 50; return false; }
+        return c.x + c.w > 0;
+      });
+
+      pipes = pipes.filter(p => p.x + p.w > 0);
+      fireballs = fireballs.filter(f => f.x + f.w > 0);
+    }
+
+    function draw() {
+      ctx.fillStyle = "#1b1035";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Stars
+      ctx.fillStyle = "#c4b5fd";
+      stars.forEach(s => ctx.fillRect(s.x, s.y, s.r, s.r));
+
+      // Ceiling & Floor bricks
+      drawBricks(0, CEIL_H);
+      drawBricks(GROUND_Y, canvas.height - GROUND_Y);
+
+      // Green Pipes
+      pipes.forEach(p => {
+        ctx.fillStyle = "#22c55e";
+        ctx.fillRect(p.x, p.y, p.w, p.h);
+        ctx.fillStyle = "#4ade80";
+        ctx.fillRect(p.x - 4, p.y, p.w + 8, 10);
+      });
+
+      // Gold Coins
+      coinItems.forEach(c => {
+        ctx.fillStyle = "#facc15";
+        ctx.beginPath();
+        ctx.arc(c.x + 9, c.y + 9, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#fef08a";
+        ctx.fillRect(c.x + 7, c.y + 4, 4, 10);
+      });
+
+      // Fireballs
+      fireballs.forEach(f => {
+        ctx.fillStyle = "#f97316";
+        ctx.beginPath();
+        ctx.arc(f.x + 10, f.y + 7, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#fde047";
+        ctx.fillRect(f.x + 14, f.y + 4, 12, 6);
+      });
+
+      // Runner character (red cap + blue pants)
+      if (player.invuln % 6 < 4) {
+        ctx.fillStyle = "#ef4444"; // Red cap
+        ctx.fillRect(player.x, player.y, player.w, 10);
+        ctx.fillStyle = "#fed7aa"; // Face
+        ctx.fillRect(player.x + 4, player.y + 10, 18, 10);
+        ctx.fillStyle = "#3b82f6"; // Outfit
+        ctx.fillRect(player.x + 3, player.y + 20, 20, 16);
+      }
+
+      // HUD: Hearts + Score
+      for (let i = 0; i < lives; i++) drawHeart(18 + i * 24, 12);
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 15px Courier New";
+      ctx.fillText(`SCORE: ${score}  COINS: ${coins}`, canvas.width - 230, 20);
+
+      if (gameOver) {
+        ctx.fillStyle = "rgba(0,0,0,0.65)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#facc15";
+        ctx.font = "bold 28px Courier New";
+        ctx.fillText("GAME OVER", canvas.width / 2 - 80, 135);
+        ctx.fillStyle = "#fff";
+        ctx.font = "16px Courier New";
+        ctx.fillText("Press SPACE or Click to Play Again", canvas.width / 2 - 165, 170);
+      }
+    }
+
+    function loop() { update(); draw(); requestAnimationFrame(loop); }
+    loop();
+  </script>
+</body>
+</html>
